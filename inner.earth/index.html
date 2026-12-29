@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#11110f" />
+    <title>INNER EARTH — Descent Protocol</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="topbar">
+        <a class="wordmark" href="#" aria-label="Inner Earth home">IE<span> / </span>01</a>
+        <div class="topbar-center"><span class="live-dot"></span> DESCENT PROTOCOL <span class="topbar-divider">—</span> SOLO EXPEDITION</div>
+        <button class="sound-button" id="pause-button" type="button" aria-label="Pause game">Ⅱ <span>PAUSE</span></button>
+      </header>
+
+      <section class="game-layout" aria-label="Inner Earth game">
+        <aside class="side-panel side-left">
+          <div class="eyebrow">MISSION STATUS</div>
+          <div class="mission-state"><span class="status-indicator"></span><span id="status-label">AWAITING LAUNCH</span></div>
+          <div class="panel-rule"></div>
+          <div class="readout-label">CURRENT DEPTH</div>
+          <div class="depth-readout"><span id="depth-value">000</span><span class="unit">KM</span></div>
+          <div class="depth-track"><div class="depth-track-fill" id="depth-track-fill"></div><span class="track-mark mark-one"></span><span class="track-mark mark-two"></span><span class="track-mark mark-three"></span></div>
+          <div class="depth-caption"><span>SURFACE</span><span>CORE · 6,371 KM</span></div>
+          <div class="panel-rule"></div>
+          <div class="readout-label">GEOLOGICAL LAYER</div>
+          <div class="layer-name" id="layer-name">CRUST</div>
+          <div class="layer-note" id="layer-note">The journey begins beneath your feet.</div>
+          <div class="layer-index" id="layer-index">01 <span>/ 05</span></div>
+          <div class="panel-rule"></div>
+          <div class="readout-label">SHIP INTEGRITY</div>
+          <div class="integrity" id="integrity" aria-label="Three hull points"><i></i><i></i><i></i></div>
+          <div class="readout-label reserve-label">CRYSTAL RESERVE <span id="crystal-count">00</span></div>
+          <div class="reserve-track"><span id="reserve-fill"></span></div>
+        </aside>
+
+        <div class="viewport-wrap">
+          <div class="viewport">
+            <canvas id="game-canvas" aria-label="Game field. Use left and right to steer, and hold space to drill."></canvas>
+            <div class="viewport-topline"><span><span class="live-dot"></span> LIVE FEED</span><span id="coordinates">N 34° 03'  W 118° 14'</span></div>
+            <div class="viewport-bottomline"><span>DRILL VELOCITY <b id="velocity">—</b></span><span>DEPTH SENSOR <b>ACTIVE</b></span></div>
+            <div class="overlay" id="overlay">
+              <div class="overlay-card">
+                <div class="overlay-kicker"><span class="live-dot"></span> DEEP CORE INITIATIVE · 2089</div>
+                <h1 id="overlay-title">The world<br />below <em>begins.</em></h1>
+                <p id="overlay-copy">One pilot. Six thousand kilometers of pressure, heat, and the unknown. Find a way to the center.</p>
+                <button class="launch-button" id="start-button" type="button"><span>BEGIN DESCENT</span><span class="button-arrow">↘</span></button>
+                <div class="controls-hint"><span>MOUSE / TRACKPAD</span> STEER <span class="hint-divider">·</span> <span>HOLD</span> DRILL <span class="hint-divider">·</span> <span>ESC</span> PAUSE</div>
+              </div>
+            </div>
+            <div class="touch-controls" aria-label="Touch controls">
+              <button type="button" data-control="left" aria-label="Steer left">←</button>
+              <button type="button" data-control="drill" aria-label="Drill">DRILL</button>
+              <button type="button" data-control="right" aria-label="Steer right">→</button>
+            </div>
+            <div class="toast" id="toast" role="status"></div>
+          </div>
+        </div>
+
+        <aside class="side-panel side-right">
+          <div class="eyebrow">SYSTEMS MONITOR</div>
+          <div class="system-block">
+            <div class="system-heading"><span>DRILL TEMP</span><span id="heat-value">COOL</span></div>
+            <div class="meter heat-meter"><span id="heat-fill"></span></div>
+            <div class="meter-caption"><span>OPTIMAL</span><span>CRITICAL</span></div>
+          </div>
+          <div class="system-block">
+            <div class="system-heading"><span>POWER CELL</span><span id="power-value">100%</span></div>
+            <div class="meter power-meter"><span id="power-fill"></span></div>
+            <div class="meter-caption"><span>RESERVE</span><span>FULL</span></div>
+          </div>
+          <div class="panel-rule"></div>
+          <div class="readout-label">FIELD NOTES</div>
+          <div class="field-note">
+            <span class="note-icon">✳</span>
+            <p id="field-note">Unknown terrain ahead. Keep the drill moving and watch your heat.</p>
+          </div>
+          <div class="panel-rule lower-rule"></div>
+          <div class="readout-label">THREAT INDEX</div>
+          <div class="threat-row"><span><i class="threat-dot rock"></i>FRACTURE ZONE</span><span>MODERATE</span></div>
+          <div class="threat-row"><span><i class="threat-dot lava"></i>THERMAL VENT</span><span id="vent-status">DORMANT</span></div>
+          <div class="right-footer"><span>IE-01 / HELIOS</span><span>v.2.08.9</span></div>
+        </aside>
+      </section>
+      <footer class="footer"><span>AN EXPEDITION TO THE CENTER OF THE EARTH</span><span>EARTH RADIUS <b>6,371 KM</b></span></footer>
+    </main>
+    <script src="game.js"></script>
+  </body>
+</html>
