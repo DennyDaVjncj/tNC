@@ -6,6 +6,13 @@
   const pauseButton = document.querySelector('#pause-button');
   const keys = new Set();
   const controls = { left: false, right: false, drill: false };
+  const shipScale = 0.8;
+  const shipBottomMargin = 0.05;
+  const shipHeight = 27 * shipScale;
+  const crystalReserveCapacity = 12;
+  function getShipY() {
+    return height * (1 - shipBottomMargin) - shipHeight;
+  }
 
   const layers = [
     { name: 'CRUST', start: 0, end: 35, note: 'The journey begins beneath your feet.', color: '#28201a', accent: '#c8875b', threat: 'MODERATE', field: 'Loose shale and fractured stone. A straightforward start, if you keep your bearings.' },
@@ -33,7 +40,8 @@
     shake: 0,
     toastTimer: 0,
     layerIndex: 0,
-    milestone616Reached: false
+    milestone616Reached: false,
+    boostDrainAccumulator: 0
   };
 
   let width = 900;
@@ -87,7 +95,8 @@
       mode: 'ready', depth: 0, x: .5, hull: 3, heat: 0, power: 100,
       crystals: 0, distance: 0, objects: [], particles: [], worldScroll: 0,
       spawnDistance: 0, lastTime: 0, invulnerable: 0, shake: 0,
-      toastTimer: 0, layerIndex: 0, milestone616Reached: false
+      toastTimer: 0, layerIndex: 0, milestone616Reached: false,
+      boostDrainAccumulator: 0
     });
     canvas.parentElement.classList.remove('playing');
     controls.left = controls.right = controls.drill = false;
@@ -133,6 +142,7 @@
     const layer = currentLayerIndex();
     const roll = Math.random();
     let type = roll < .49 ? 'rock' : roll < .66 ? 'crystal' : roll < .9 ? 'rock' : 'vent';
+    if (game.hull < 3 && roll < .035) type = 'repair';
     if (game.depth > 2890 && roll > .78) type = 'vent';
     const lane = Math.floor(Math.random() * 7);
     game.objects.push({
@@ -140,7 +150,9 @@
       y: -35, radius: type === 'rock' ? 13 + Math.random() * 12 : type === 'vent' ? 18 : 8,
       phase: Math.random() * Math.PI * 2,
       color: layers[layer].accent,
-      passed: false
+      passed: false,
+      breaking: false,
+      breakAge: 0
     });
   }
 
@@ -149,6 +161,25 @@
       const angle = Math.random() * Math.PI * 2;
       const speed = 25 + Math.random() * 100;
       game.particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: .35 + Math.random() * .45, maxLife: .8, color, size: 1 + Math.random() * 2.5 });
+    }
+  }
+
+  function spawnRockBreak(object) {
+    const x = object.x * width;
+    for (let i = 0; i < 22; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const angle = (side < 0 ? Math.PI : 0) + (Math.random() - .5) * 1.2;
+      const speed = 35 + Math.random() * 95;
+      game.particles.push({
+        x: x + side * object.radius * .18,
+        y: object.y,
+        vx: Math.cos(angle) * speed + side * 18,
+        vy: Math.sin(angle) * speed - 20,
+        life: .65 + Math.random() * .55,
+        maxLife: 1.2,
+        color: i % 3 === 0 ? '#b69a78' : object.color,
+        size: 1.5 + Math.random() * 4
+      });
     }
   }
 
@@ -162,7 +193,17 @@
   function update(dt) {
     if (game.mode !== 'playing') return;
     const layerIndex = currentLayerIndex();
-    const drilling = keys.has(' ') || controls.drill || keys.has('ArrowDown') || keys.has('s');
+    const boostHeld = keys.has(' ') && game.crystals > 0;
+    const drilling = boostHeld || controls.drill || keys.has('ArrowDown') || keys.has('s');
+    if (boostHeld) {
+      game.boostDrainAccumulator += dt * (crystalReserveCapacity / 3);
+      while (game.boostDrainAccumulator >= 1 && game.crystals > 0) {
+        game.crystals--;
+        game.boostDrainAccumulator--;
+      }
+    } else {
+      game.boostDrainAccumulator = 0;
+    }
     const steer = (keys.has('ArrowRight') || keys.has('d') || controls.right ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('a') || controls.left ? 1 : 0);
     const velocityMultiplier = game.milestone616Reached ? 1.05 : 1;
     const obstacleDifficulty = game.milestone616Reached ? 1.05 : 1;
@@ -178,7 +219,7 @@
     }
 
     const difficulty = (1 + layerIndex * .2 + Math.min(1.3, game.depth / 4500)) * obstacleDifficulty;
-    game.x = Math.max(.095, Math.min(.905, game.x + steer * dt * 1.15));
+    game.x = Math.max(.095, Math.min(.905, game.x + steer * dt * 0.805));
     game.heat = Math.max(0, game.heat + (drilling ? (11 + layerIndex * 1.8) : -14) * dt);
     game.power = Math.max(0, game.power - (drilling ? .8 : .17) * dt);
     game.invulnerable = Math.max(0, game.invulnerable - dt);
@@ -193,26 +234,38 @@
     }
 
     const playerX = game.x * width;
-    const playerY = height * .69;
+    const playerY = getShipY();
     for (const object of game.objects) {
       object.y += speed * dt * 1.45;
       object.phase += dt * 2;
+      if (object.breaking) {
+        object.breakAge += dt;
+        if (object.breakAge >= .8) object.passed = true;
+        continue;
+      }
       const objectX = object.x * width;
-      if (object.type === 'vent' && object.y > playerY - 55 && object.y < playerY + 45 && Math.abs(objectX - playerX) < 55 && Math.sin(object.phase * .75) > -.2 && game.invulnerable <= 0) {
+      if (object.type === 'vent' && object.y > playerY - 44 && object.y < playerY + 36 && Math.abs(objectX - playerX) < 44 && Math.sin(object.phase * .75) > -.2 && game.invulnerable <= 0) {
         hitPlayer();
         object.passed = true;
       }
       const radius = object.type === 'rock' ? object.radius + 9 : object.type === 'vent' ? 14 : 12;
-      if (object.type !== 'vent' && object.y > playerY - radius && object.y < playerY + radius && Math.abs(objectX - playerX) < radius + 12 && !object.passed) {
-        if (object.type === 'crystal') {
-          game.crystals++;
+      if (object.type !== 'vent' && object.y > playerY - radius && object.y < playerY + radius && Math.abs(objectX - playerX) < radius + 9.6 && !object.passed) {
+        if (object.type === 'repair') {
+          game.hull = Math.min(3, game.hull + 1);
+          spawnBurst(objectX, object.y, '#80c69a', 16);
+          beep(620, .14, 'sine', .06);
+          showToast('HULL INTEGRITY RESTORED');
+        } else if (object.type === 'crystal') {
+          game.crystals = Math.min(crystalReserveCapacity, game.crystals + 1);
           game.power = Math.min(100, game.power + 12);
           spawnBurst(objectX, object.y, '#f4d28b', 14);
           beep(760, .11, 'sine', .05);
           showToast('CRYSTAL SECURED  +12% POWER');
         } else if (drilling && game.heat < 80) {
           game.heat += 18;
-          spawnBurst(objectX, object.y, object.color, 9);
+          object.breaking = true;
+          object.breakAge = 0;
+          spawnRockBreak(object);
           beep(135, .12, 'sawtooth', .025);
         } else {
           hitPlayer();
@@ -264,7 +317,7 @@
     game.hull--;
     game.invulnerable = 1.5;
     game.shake = 8;
-    spawnBurst(game.x * width, height * .69, '#f08057', 18);
+    spawnBurst(game.x * width, getShipY(), '#f08057', 18);
     beep(90, .22, 'sawtooth', .06);
     showToast('IMPACT — HULL INTEGRITY LOST');
     if (game.hull <= 0) {
@@ -288,12 +341,13 @@
     document.querySelector('#integrity').setAttribute('aria-label', `${game.hull} of 3 hull points remaining`);
     [...document.querySelectorAll('#integrity i')].forEach((segment, index) => segment.classList.toggle('lost', index >= game.hull));
     document.querySelector('#crystal-count').textContent = String(game.crystals).padStart(2, '0');
-    document.querySelector('#reserve-fill').style.width = `${Math.min(100, game.crystals * 8)}%`;
+    document.querySelector('#reserve-fill').style.width = `${Math.min(100, game.crystals / crystalReserveCapacity * 100)}%`;
     document.querySelector('#heat-fill').style.width = `${game.heat}%`;
     document.querySelector('#heat-value').textContent = game.heat > 80 ? 'CRITICAL' : game.heat > 55 ? 'HOT' : game.heat > 25 ? 'WARM' : 'COOL';
     document.querySelector('#power-fill').style.width = `${game.power}%`;
     document.querySelector('#power-value').textContent = `${Math.ceil(game.power)}%`;
-    const currentVelocity = (keys.has(' ') || controls.drill ? 99 : 66) * (game.milestone616Reached ? 1.05 : 1);
+    const boosting = (keys.has(' ') && game.crystals > 0) || controls.drill || keys.has('ArrowDown') || keys.has('s');
+    const currentVelocity = (boosting ? 99 : 66) * (game.milestone616Reached ? 1.05 : 1);
     document.querySelector('#velocity').textContent = game.mode === 'playing' ? `${Math.round(currentVelocity)} M/S` : '—';
     document.querySelector('#status-label').textContent = game.mode === 'playing' ? 'DESCENT IN PROGRESS' : game.mode === 'paused' ? 'EXPEDITION PAUSED' : game.mode === 'over' ? 'SIGNAL LOST' : game.mode === 'won' ? 'MISSION COMPLETE' : 'AWAITING LAUNCH';
     const status = document.querySelector('.status-indicator');
@@ -351,19 +405,48 @@
     ctx.fillStyle = '#292722';
     ctx.strokeStyle = `${object.color}98`;
     ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    for (let i = 0; i < 7; i++) {
-      const angle = i / 7 * Math.PI * 2;
-      const radius = object.radius * (.72 + .28 * Math.sin(i * 5 + object.phase));
-      const px = Math.cos(angle) * radius;
-      const py = Math.sin(angle) * radius * .75;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    const drawRockShape = () => {
+      ctx.beginPath();
+      for (let i = 0; i < 7; i++) {
+        const angle = i / 7 * Math.PI * 2;
+        const radius = object.radius * (.72 + .28 * Math.sin(i * 5 + object.phase));
+        const px = Math.cos(angle) * radius;
+        const py = Math.sin(angle) * radius * .75;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    if (!object.breaking) {
+      drawRockShape();
+      ctx.strokeStyle = '#ffffff10';
+      ctx.beginPath(); ctx.moveTo(-object.radius * .3, -object.radius * .2); ctx.lineTo(object.radius * .16, -object.radius * .48); ctx.stroke();
+    } else {
+      const progress = Math.min(1, object.breakAge / .8);
+      ctx.globalAlpha = 1 - progress * .9;
+      ctx.save();
+      ctx.translate(-object.radius * progress * 1.05, object.radius * progress * .18);
+      ctx.rotate(-progress * .22);
+      ctx.beginPath(); ctx.rect(-object.radius * 2, -object.radius * 2, object.radius * 2, object.radius * 4); ctx.clip();
+      ctx.scale(1 - progress * .25, 1 - progress * .25);
+      drawRockShape();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(object.radius * progress * 1.05, object.radius * progress * .18);
+      ctx.rotate(progress * .22);
+      ctx.beginPath(); ctx.rect(0, -object.radius * 2, object.radius * 2, object.radius * 4); ctx.clip();
+      ctx.scale(1 - progress * .25, 1 - progress * .25);
+      drawRockShape();
+      ctx.restore();
+
+      ctx.globalAlpha = 1 - progress * .7;
+      ctx.strokeStyle = '#d0b18a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-2, -object.radius * .7); ctx.lineTo(3, -object.radius * .1); ctx.lineTo(-1, object.radius * .55); ctx.stroke();
     }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff10';
-    ctx.beginPath(); ctx.moveTo(-object.radius * .3, -object.radius * .2); ctx.lineTo(object.radius * .16, -object.radius * .48); ctx.stroke();
     ctx.restore();
   }
 
@@ -381,6 +464,20 @@
       ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 0); ctx.lineTo(0, 10); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#fff0bd';
       ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(2, 0); ctx.lineTo(0, 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    } else if (object.type === 'repair') {
+      ctx.save();
+      ctx.translate(x, object.y);
+      ctx.rotate(Math.sin(object.phase) * .08);
+      ctx.shadowColor = '#80c69a';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#80c69a';
+      ctx.fillRect(-4, -10, 8, 20);
+      ctx.fillRect(-10, -4, 20, 8);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#c9efd5';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-12, -12, 24, 24);
       ctx.restore();
     } else {
       ctx.save();
@@ -401,11 +498,12 @@
 
   function drawShip(time) {
     const x = game.x * width;
-    const y = height * .69;
-    const drilling = keys.has(' ') || controls.drill || keys.has('ArrowDown') || keys.has('s');
+    const y = getShipY();
+    const drilling = (keys.has(' ') && game.crystals > 0) || controls.drill || keys.has('ArrowDown') || keys.has('s');
     const wobble = Math.sin(time / 160) * 1.5;
     ctx.save();
     ctx.translate(x + (game.shake ? (Math.random() - .5) * game.shake : 0), y + wobble);
+    ctx.scale(shipScale, shipScale);
     if (game.invulnerable > 0 && Math.floor(time / 90) % 2 === 0) ctx.globalAlpha = .45;
     ctx.shadowColor = '#f3945b';
     ctx.shadowBlur = drilling ? 18 : 8;
